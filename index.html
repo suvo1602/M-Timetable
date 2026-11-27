@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Today's Timetable</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;color:#172334;background:#f2f6fb}
+*{box-sizing:border-box}body{margin:0}.wrap{max-width:960px;margin:auto;padding:14px}
+header{background:#193f69;color:#fff;padding:22px;border-radius:15px;margin-bottom:14px}
+h1{margin:0;font-size:1.5rem}h2{font-size:1.15rem;margin:0 0 12px}h3{font-size:1rem;margin:18px 0 10px}
+.panel{background:#fff;border:1px solid #dfe6ee;border-radius:14px;padding:16px;margin:12px 0}
+.row{display:flex;gap:10px;align-items:end;flex-wrap:wrap}.field{display:flex;flex-direction:column;gap:5px;flex:1;min-width:140px}
+label{font-size:.9rem;font-weight:650}input,select,button{font:inherit;padding:10px 12px;border:1px solid #cbd5e1;border-radius:9px;min-width:0}
+button{background:#174b80;color:white;border-color:#174b80;cursor:pointer;font-weight:650}
+button.alt{background:#edf4fa;color:#174b80;border-color:#cbd5e1}button.del{background:#a42b2b;border-color:#a42b2b}
+button:disabled{opacity:.55}.hidden{display:none!important}.muted{color:#64748b}
+.notice{background:#edf5ff;padding:11px;border-radius:9px;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.notice.error{background:#fff0f0;color:#982222}.notice.success{background:#ecf9f0;color:#17643b}
+.class-card{display:flex;gap:14px;align-items:center;background:#fff;border:1px solid #e1e7ef;border-radius:11px;padding:13px;margin:9px 0}
+.class-time{font-weight:750;color:#174b80;min-width:120px}.class-name{font-weight:750}.pill{display:inline-block;background:#eef4fa;padding:3px 9px;border-radius:99px;margin-top:5px;font-size:.85rem}
+table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:left;padding:8px;border-bottom:1px solid #e5eaf0;font-size:.9rem}
+.actions{display:flex;gap:6px;flex-wrap:wrap}.actions button{padding:7px 9px;font-size:.85rem}
+@media(max-width:600px){.class-card{align-items:flex-start;flex-direction:column}.class-time{min-width:0}th,td{padding:6px;font-size:.82rem}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>Today's Timetable</h1><div id="todayLabel"></div></header>
+
+<section class="panel">
+  <div class="field">
+    <label for="yearView">Choose year</label>
+    <select id="yearView">
+      <option>1st Year</option><option>2nd Year</option><option>3rd Year</option><option>4th Year</option>
+    </select>
+  </div>
+  <div id="publicMessage" class="notice">Connecting to timetable…</div>
+  <div id="todayClasses"></div>
+</section>
+
+<section class="panel">
+  <div class="row">
+    <h2 style="flex:1;margin:0">Admin</h2>
+    <button id="loginToggle" type="button" class="alt">Admin login</button>
+  </div>
+  <div id="loginPanel" class="hidden" style="margin-top:12px">
+    <div class="row">
+      <div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="username" placeholder="Admin email"></div>
+      <div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" placeholder="Password"></div>
+      <button id="signIn" type="button">Sign in</button>
+    </div>
+    <div id="loginMessage" class="notice" aria-live="polite"></div>
+  </div>
+
+  <div id="adminPanel" class="hidden">
+    <div class="row" style="margin-top:12px">
+      <div id="signedInAs" class="muted" style="flex:1"></div>
+      <button id="signOut" type="button" class="alt">Sign out</button>
+    </div>
+    <div id="adminMessage" class="notice" aria-live="polite"></div>
+
+    <h3>Year time slots</h3>
+    <div class="row">
+      <div class="field"><label for="slotYear">Year</label><select id="slotYear"></select></div>
+      <div class="field"><label for="slotLabel">Slot label</label><input id="slotLabel" placeholder="Period 1"></div>
+      <div class="field"><label for="slotStart">Start time</label><input id="slotStart" type="time"></div>
+      <div class="field"><label for="slotEnd">End time</label><input id="slotEnd" type="time"></div>
+      <button id="addSlot" type="button">Add time slot</button>
+    </div>
+    <div id="slotsList"></div>
+
+    <h3>Add / edit class for a date</h3>
+    <div class="row">
+      <div class="field"><label for="entryYear">Year</label><select id="entryYear"></select></div>
+      <div class="field"><label for="entryDate">Date in current month</label><select id="entryDate"></select></div>
+      <div class="field"><label for="entrySlot">Time slot</label><select id="entrySlot"></select></div>
+      <div class="field"><label for="entrySubject">Subject</label><input id="entrySubject" placeholder="Subject"></div>
+      <div class="field"><label for="entryRoom">Room</label><select id="entryRoom"><option>Demo room</option><option>Lab</option></select></div>
+      <button id="saveEntry" type="button">Save class</button>
+      <button id="cancelEdit" type="button" class="alt hidden">Cancel</button>
+    </div>
+    <p class="muted">Dates and weekdays are generated for the current month. Time slots are reusable for each year.</p>
+    <div id="entriesList"></div>
+  </div>
+</section>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+(function () {
+  "use strict";
+
+  const SUPABASE_URL = "https://ppckahhsuuvarxfpgvvm.supabase.co";
+  const SUPABASE_KEY = "sb_publishable_qqORCG2z_c3bhJB24IBJkg_DM5UOtUc";
+  const YEARS = ["1st Year", "2nd Year", "3rd Year", "4th Year"];
+  const $ = id => document.getElementById(id);
+
+  let db = null;
+  let sessionUser = null;
+  let slots = [];
+  let entries = [];
+  let editingEntryId = null;
+
+  const now = new Date();
+  const today = dateString(now);
+  const monthFirst = new Date(now.getFullYear(), now.getMonth(), 1);
+  const monthLast = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+
+  function dateString(d) {
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+  function safe(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, ch => ({
+      "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+    }[ch]));
+  }
+  function showMessage(id, text, kind) {
+    const el = $(id);
+    el.textContent = text;
+    el.classList.remove("error", "success");
+    if (kind) el.classList.add(kind);
+  }
+  function timeLabel(value) {
+    if (!value) return "";
+    const parts = value.slice(0, 5).split(":");
+    const d = new Date();
+    d.setHours(Number(parts[0]), Number(parts[1]), 0, 0);
+    return d.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
+  }
+  function dateLabel(value) {
+    const d = new Date(value + "T12:00:00");
+    return d.toLocaleDateString([], {weekday:"short", month:"short", day:"numeric"});
+  }
+  function fillYearSelect(id) {
+    const select = $(id);
+    YEARS.forEach(year => select.add(new Option(year, year)));
+  }
+  function fillDates() {
+    const select = $("entryDate");
+    select.innerHTML = "";
+    for (let day = 1; day <= monthLast.getDate(); day++) {
+      const d = new Date(now.getFullYear(), now.getMonth(), day);
+      select.add(new Option(day + " — " + d.toLocaleDateString([], {weekday:"long"}), dateString(d)));
+    }
+    select.value = today;
+  }
+
+  async function loadToday() {
+    showMessage("publicMessage", "Loading today's classes…");
+    $("todayClasses").innerHTML = "";
+    if (!db) {
+      showMessage("publicMessage", "Supabase library did not load. Check internet access and reload the page.", "error");
+      return;
+    }
+    try {
+      const result = await db.from("timetable")
+        .select("id,year,class_date,subject,room,slot_id,start_time,end_time")
+        .eq("year", $("yearView").value)
+        .eq("class_date", today)
+        .order("start_time", {ascending:true});
+      if (result.error) throw result.error;
+      const rows = result.data || [];
+      if (!rows.length) {
+        showMessage("publicMessage", "No classes listed for " + $("yearView").value + " today.");
+        return;
+      }
+      showMessage("publicMessage", rows.length + " class(es) scheduled today.");
+      rows.forEach(row => {
+        const card = document.createElement("div");
+        card.className = "class-card";
+        card.innerHTML =
+          '<div class="class-time">' + safe(timeLabel(row.start_time)) + ' – ' + safe(timeLabel(row.end_time)) + '</div>' +
+          '<div><div class="class-name">' + safe(row.subject) + '</div><div class="muted">' + safe(row.year) + '</div><span class="pill">' + safe(row.room) + '</span></div>';
+        $("todayClasses").appendChild(card);
+      });
+    } catch (err) {
+      showMessage("publicMessage", "Could not load classes: " + (err.message || String(err)), "error");
+    }
+  }
+
+  async function loadSlots() {
+    if (!db || !sessionUser) return;
+    const result = await db.from("year_slots").select("id,year,slot_label,start_time,end_time")
+      .eq("year", $("slotYear").value).order("start_time", {ascending:true});
+    if (result.error) {
+      $("slotsList").textContent = "Could not load slots: " + result.error.message;
+      return;
+    }
+    slots = result.data || [];
+    $("slotsList").innerHTML = "";
+    $("entrySlot").innerHTML = "";
+    if (!slots.length) {
+      $("slotsList").textContent = "No time slots saved for this year yet.";
+      return;
+    }
+    slots.forEach(slot => {
+      const label = (slot.slot_label || "Class") + " · " + timeLabel(slot.start_time) + "–" + timeLabel(slot.end_time);
+      $("entrySlot").add(new Option(label, slot.id));
+      const row = document.createElement("div");
+      row.className = "row";
+      row.style.marginTop = "8px";
+      row.innerHTML = '<span style="flex:1">' + safe(label) + '</span>' +
+        '<button type="button" class="alt" data-edit-slot="' + slot.id + '">Edit</button>' +
+        '<button type="button" class="del" data-delete-slot="' + slot.id + '">Delete</button>';
+      $("slotsList").appendChild(row);
+    });
+  }
+
+  async function loadEntries() {
+    if (!db || !sessionUser) return;
+    const result = await db.from("timetable").select("id,year,class_date,subject,room,slot_id,start_time,end_time")
+      .eq("year", $("entryYear").value)
+      .gte("class_date", dateString(monthFirst))
+      .lte("class_date", dateString(monthLast))
+      .order("class_date", {ascending:true})
+      .order("start_time", {ascending:true});
+    if (result.error) {
+      $("entriesList").textContent = "Could not load entries: " + result.error.message;
+      return;
+    }
+    entries = result.data || [];
+    if (!entries.length) {
+      $("entriesList").textContent = "No classes entered for this year this month.";
+      return;
+    }
+    const table = document.createElement("table");
+    table.innerHTML = "<thead><tr><th>Date</th><th>Time</th><th>Subject</th><th>Room</th><th>Actions</th></tr></thead>";
+    const tbody = document.createElement("tbody");
+    entries.forEach(entry => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = '<td>' + safe(dateLabel(entry.class_date)) + '</td>' +
+        '<td>' + safe(timeLabel(entry.start_time)) + '–' + safe(timeLabel(entry.end_time)) + '</td>' +
+        '<td>' + safe(entry.subject) + '</td><td>' + safe(entry.room) + '</td>' +
+        '<td><div class="actions"><button type="button" class="alt" data-edit-entry="' + entry.id + '">Edit</button>' +
+        '<button type="button" class="del" data-delete-entry="' + entry.id + '">Delete</button></div></td>';
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    $("entriesList").innerHTML = "";
+    $("entriesList").appendChild(table);
+  }
+
+  async function refreshAdmin() {
+    await loadSlots();
+    await loadEntries();
+  }
+
+  function resetEntryForm() {
+    editingEntryId = null;
+    $("entrySubject").value = "";
+    $("saveEntry").textContent = "Save class";
+    $("cancelEdit").classList.add("hidden");
+  }
+
+  async function login() {
+    const msg = $("loginMessage");
+    const email = $("email").value.trim();
+    const password = $("password").value;
+    if (!email || !password) {
+      showMessage("loginMessage", "Enter your admin email and password.", "error");
+      return;
+    }
+    $("signIn").disabled = true;
+    showMessage("loginMessage", "Signing in…");
+    try {
+      const result = await db.auth.signInWithPassword({email, password});
+      if (result.error) throw result.error;
+      $("password").value = "";
+      showMessage("loginMessage", "Login successful.", "success");
+      await applySession(result.data.session);
+    } catch (err) {
+      showMessage("loginMessage", "Login failed: " + (err.message || String(err)), "error");
+    } finally {
+      $("signIn").disabled = false;
+    }
+  }
+
+  async function applySession(session) {
+    sessionUser = session && session.user ? session.user : null;
+    $("adminPanel").classList.toggle("hidden", !sessionUser);
+    $("loginPanel").classList.toggle("hidden", !!sessionUser);
+    $("loginToggle").classList.toggle("hidden", !!sessionUser);
+    if (sessionUser) {
+      $("signedInAs").textContent = "Signed in: " + sessionUser.email;
+      showMessage("adminMessage", "Signed in. Admin controls are ready.", "success");
+      await refreshAdmin();
+    } else {
+      $("signedInAs").textContent = "";
+    }
+  }
+
+  async function addSlot() {
+    const start = $("slotStart").value;
+    const end = $("slotEnd").value;
+    if (!start || !end || start >= end) {
+      showMessage("adminMessage", "Enter a valid start and end time.", "error");
+      return;
+    }
+    const result = await db.from("year_slots").insert({
+      year: $("slotYear").value,
+      slot_label: $("slotLabel").value.trim() || "Class",
+      start_time: start,
+      end_time: end
+    });
+    if (result.error) {
+      showMessage("adminMessage", result.error.message, "error");
+      return;
+    }
+    $("slotLabel").value = "";
+    $("slotStart").value = "";
+    $("slotEnd").value = "";
+    showMessage("adminMessage", "Time slot added.", "success");
+    await loadSlots();
+  }
+
+  async function saveEntry() {
+    const slot = slots.find(item => String(item.id) === $("entrySlot").value);
+    const subject = $("entrySubject").value.trim();
+    if (!slot) {
+      showMessage("adminMessage", "Add a time slot for this year first.", "error");
+      return;
+    }
+    if (!subject) {
+      showMessage("adminMessage", "Enter a subject.", "error");
+      return;
+    }
+    const payload = {
+      year: $("entryYear").value,
+      class_date: $("entryDate").value,
+      subject,
+      room: $("entryRoom").value,
+      slot_id: slot.id,
+      start_time: slot.start_time,
+      end_time: slot.end_time
+    };
+    const result = editingEntryId
+      ? await db.from("timetable").update(payload).eq("id", editingEntryId)
+      : await db.from("timetable").insert(payload);
+    if (result.error) {
+      showMessage("adminMessage", result.error.message, "error");
+      return;
+    }
+    const wasEditing = !!editingEntryId;
+    resetEntryForm();
+    showMessage("adminMessage", wasEditing ? "Class updated." : "Class added.", "success");
+    await loadEntries();
+    await loadToday();
+  }
+
+  $("loginToggle").addEventListener("click", () => {
+    $("loginPanel").classList.toggle("hidden");
+    if (!$("loginPanel").classList.contains("hidden")) $("email").focus();
+  });
+  $("signIn").addEventListener("click", login);
+  $("password").addEventListener("keydown", event => { if (event.key === "Enter") login(); });
+  $("signOut").addEventListener("click", async () => {
+    const result = await db.auth.signOut();
+    if (result.error) showMessage("adminMessage", result.error.message, "error");
+    else await applySession(null);
+  });
+  $("yearView").addEventListener("change", loadToday);
+  $("slotYear").addEventListener("change", loadSlots);
+  $("entryYear").addEventListener("change", async () => {
+    resetEntryForm();
+    await loadSlots();
+    await loadEntries();
+  });
+  $("addSlot").addEventListener("click", addSlot);
+  $("saveEntry").addEventListener("click", saveEntry);
+  $("cancelEdit").addEventListener("click", resetEntryForm);
+
+  $("entriesList").addEventListener("click", async event => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button.dataset.editEntry) {
+      const entry = entries.find(item => String(item.id) === button.dataset.editEntry);
+      if (!entry) return;
+      editingEntryId = entry.id;
+      $("entryYear").value = entry.year;
+      await loadSlots();
+      $("entryDate").value = entry.class_date;
+      $("entrySlot").value = entry.slot_id;
+      $("entrySubject").value = entry.subject;
+      $("entryRoom").value = entry.room;
+      $("saveEntry").textContent = "Update class";
+      $("cancelEdit").classList.remove("hidden");
+      return;
+    }
+    if (button.dataset.deleteEntry) {
+      if (!confirm("Delete this class entry?")) return;
+      const result = await db.from("timetable").delete().eq("id", button.dataset.deleteEntry);
+      if (result.error) {
+        showMessage("adminMessage", result.error.message, "error");
+        return;
+      }
+      showMessage("adminMessage", "Class deleted.", "success");
+      await loadEntries();
+      await loadToday();
+    }
+  });
+
+  $("slotsList").addEventListener("click", async event => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    const slotId = button.dataset.editSlot || button.dataset.deleteSlot;
+    const slot = slots.find(item => String(item.id) === slotId);
+    if (!slot) return;
+    if (button.dataset.editSlot) {
+      const label = prompt("Slot label:", slot.slot_label || "Class");
+      if (label === null) return;
+      const start = prompt("Start time (HH:MM):", slot.start_time.slice(0,5));
+      if (start === null) return;
+      const end = prompt("End time (HH:MM):", slot.end_time.slice(0,5));
+      if (end === null) return;
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(start) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(end) || start >= end) {
+        showMessage("adminMessage", "Enter valid 24-hour times, with end after start.", "error");
+        return;
+      }
+      const result = await db.from("year_slots").update({slot_label:label.trim() || "Class", start_time:start, end_time:end}).eq("id", slot.id);
+      if (result.error) {
+        showMessage("adminMessage", result.error.message, "error");
+        return;
+      }
+      showMessage("adminMessage", "Slot updated. Existing dated classes keep their saved times.", "success");
+      await loadSlots();
+      return;
+    }
+    if (button.dataset.deleteSlot) {
+      if (!confirm("Delete this reusable time slot? Existing dated classes will remain.")) return;
+      const result = await db.from("year_slots").delete().eq("id", slot.id);
+      if (result.error) {
+        showMessage("adminMessage", result.error.message, "error");
+        return;
+      }
+      showMessage("adminMessage", "Time slot deleted.", "success");
+      await loadSlots();
+    }
+  });
+
+  $("todayLabel").textContent = now.toLocaleDateString([], {weekday:"long", year:"numeric", month:"long", day:"numeric"});
+  fillYearSelect("slotYear");
+  fillYearSelect("entryYear");
+  fillDates();
+
+  if (!window.supabase || !window.supabase.createClient) {
+    showMessage("publicMessage", "Supabase library failed to load. Check your internet connection and allow the CDN script in your preview.", "error");
+    $("loginToggle").disabled = true;
+    return;
+  }
+
+  try {
+    db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    loadToday();
+    db.auth.onAuthStateChange((_event, session) => {
+      applySession(session).catch(err => showMessage("adminMessage", err.message || String(err), "error"));
+    });
+    db.auth.getSession().then(result => {
+      if (result.error) throw result.error;
+      return applySession(result.data.session);
+    }).catch(err => showMessage("loginMessage", "Session check failed: " + (err.message || String(err)), "error"));
+  } catch (err) {
+    showMessage("publicMessage", "Startup error: " + (err.message || String(err)), "error");
+    showMessage("loginMessage", "Startup error: " + (err.message || String(err)), "error");
+  }
+})();
+</script>
+</body>
+</html>
