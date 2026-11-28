@@ -64,6 +64,7 @@ table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:left;
     <div class="row">
       <div class="field"><label for="slotYear">Year</label><select id="slotYear"></select></div>
       <div class="field"><label for="slotLabel">Slot label</label><input id="slotLabel" placeholder="Period 1"></div>
+      <div class="field"><label for="slotBatch">Batch</label><select id="slotBatch"><option>Batch A</option><option>Batch B</option><option>All Batch</option></select></div>
       <div class="field"><label for="slotStart">Start time</label><input id="slotStart" type="time"></div>
       <div class="field"><label for="slotEnd">End time</label><input id="slotEnd" type="time"></div>
       <button id="addSlot" type="button">Add time slot</button>
@@ -155,7 +156,7 @@ table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:left;
     }
     try {
       const result = await db.from("timetable")
-        .select("id,year,class_date,subject,room,slot_id,start_time,end_time")
+        .select("id,year,class_date,subject,room,batch,slot_id,start_time,end_time")
         .eq("year", $("yearView").value)
         .eq("class_date", today)
         .order("start_time", {ascending:true});
@@ -171,7 +172,7 @@ table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:left;
         card.className = "class-card";
         card.innerHTML =
           '<div class="class-time">' + safe(timeLabel(row.start_time)) + ' – ' + safe(timeLabel(row.end_time)) + '</div>' +
-          '<div><div class="class-name">' + safe(row.subject) + '</div><div class="muted">' + safe(row.year) + '</div><span class="pill">' + safe(row.room) + '</span></div>';
+          '<div><div class="class-name">' + safe(row.subject) + '</div><div class="muted">' + safe(row.year) + ' · ' + safe(row.batch || "All Batch") + '</div><span class="pill">' + safe(row.room) + '</span></div>';
         $("todayClasses").appendChild(card);
       });
     } catch (err) {
@@ -181,7 +182,7 @@ table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:left;
 
   async function loadSlots() {
     if (!db || !sessionUser) return;
-    const result = await db.from("year_slots").select("id,year,slot_label,start_time,end_time")
+    const result = await db.from("year_slots").select("id,year,slot_label,batch,start_time,end_time")
       .eq("year", $("slotYear").value).order("start_time", {ascending:true});
     if (result.error) {
       $("slotsList").textContent = "Could not load slots: " + result.error.message;
@@ -195,7 +196,7 @@ table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:left;
       return;
     }
     slots.forEach(slot => {
-      const label = (slot.slot_label || "Class") + " · " + timeLabel(slot.start_time) + "–" + timeLabel(slot.end_time);
+      const label = (slot.slot_label || "Class") + " · " + (slot.batch || "All Batch") + " · " + timeLabel(slot.start_time) + "–" + timeLabel(slot.end_time);
       $("entrySlot").add(new Option(label, slot.id));
       const row = document.createElement("div");
       row.className = "row";
@@ -209,7 +210,7 @@ table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:left;
 
   async function loadEntries() {
     if (!db || !sessionUser) return;
-    const result = await db.from("timetable").select("id,year,class_date,subject,room,slot_id,start_time,end_time")
+    const result = await db.from("timetable").select("id,year,class_date,subject,room,batch,slot_id,start_time,end_time")
       .eq("year", $("entryYear").value)
       .gte("class_date", dateString(monthFirst))
       .lte("class_date", dateString(monthLast))
@@ -225,13 +226,13 @@ table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:left;
       return;
     }
     const table = document.createElement("table");
-    table.innerHTML = "<thead><tr><th>Date</th><th>Time</th><th>Subject</th><th>Room</th><th>Actions</th></tr></thead>";
+    table.innerHTML = "<thead><tr><th>Date</th><th>Time</th><th>Subject</th><th>Batch</th><th>Room</th><th>Actions</th></tr></thead>";
     const tbody = document.createElement("tbody");
     entries.forEach(entry => {
       const tr = document.createElement("tr");
       tr.innerHTML = '<td>' + safe(dateLabel(entry.class_date)) + '</td>' +
         '<td>' + safe(timeLabel(entry.start_time)) + '–' + safe(timeLabel(entry.end_time)) + '</td>' +
-        '<td>' + safe(entry.subject) + '</td><td>' + safe(entry.room) + '</td>' +
+        '<td>' + safe(entry.subject) + '</td><td>' + safe(entry.batch || "All Batch") + '</td><td>' + safe(entry.room) + '</td>' +
         '<td><div class="actions"><button type="button" class="alt" data-edit-entry="' + entry.id + '">Edit</button>' +
         '<button type="button" class="del" data-delete-entry="' + entry.id + '">Delete</button></div></td>';
       tbody.appendChild(tr);
@@ -299,6 +300,7 @@ table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:left;
     }
     const result = await db.from("year_slots").insert({
       year: $("slotYear").value,
+      batch: $("slotBatch").value,
       slot_label: $("slotLabel").value.trim() || "Class",
       start_time: start,
       end_time: end
@@ -330,6 +332,7 @@ table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:left;
       class_date: $("entryDate").value,
       subject,
       room: $("entryRoom").value,
+      batch: slot.batch || "All Batch",
       slot_id: slot.id,
       start_time: slot.start_time,
       end_time: slot.end_time
@@ -409,6 +412,12 @@ table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:left;
     if (button.dataset.editSlot) {
       const label = prompt("Slot label:", slot.slot_label || "Class");
       if (label === null) return;
+      const batch = prompt("Batch (Batch A, Batch B, or All Batch):", slot.batch || "All Batch");
+      if (batch === null) return;
+      if (!["Batch A", "Batch B", "All Batch"].includes(batch.trim())) {
+        showMessage("adminMessage", "Batch must be Batch A, Batch B, or All Batch.", "error");
+        return;
+      }
       const start = prompt("Start time (HH:MM):", slot.start_time.slice(0,5));
       if (start === null) return;
       const end = prompt("End time (HH:MM):", slot.end_time.slice(0,5));
@@ -417,7 +426,7 @@ table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:left;
         showMessage("adminMessage", "Enter valid 24-hour times, with end after start.", "error");
         return;
       }
-      const result = await db.from("year_slots").update({slot_label:label.trim() || "Class", start_time:start, end_time:end}).eq("id", slot.id);
+      const result = await db.from("year_slots").update({slot_label:label.trim() || "Class", batch:batch.trim(), start_time:start, end_time:end}).eq("id", slot.id);
       if (result.error) {
         showMessage("adminMessage", result.error.message, "error");
         return;
