@@ -95,6 +95,11 @@ table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:left;
   const SUPABASE_URL = "https://ppckahhsuuvarxfpgvvm.supabase.co";
   const SUPABASE_KEY = "sb_publishable_qqORCG2z_c3bhJB24IBJkg_DM5UOtUc";
   const YEARS = ["1st Year", "2nd Year", "3rd Year", "4th Year"];
+  // Only these Supabase user IDs can see the admin controls.
+  // Add another approved admin UUID as a quoted item in this array.
+  const ADMIN_IDS = [
+    "7665ceed-951a-430e-b9c0-0ff251dda2de"
+  ];
   const $ = id => document.getElementById(id);
 
   let db = null;
@@ -279,15 +284,22 @@ table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:left;
 
   async function applySession(session) {
     sessionUser = session && session.user ? session.user : null;
-    $("adminPanel").classList.toggle("hidden", !sessionUser);
-    $("loginPanel").classList.toggle("hidden", !!sessionUser);
-    $("loginToggle").classList.toggle("hidden", !!sessionUser);
-    if (sessionUser) {
+
+    const isAdmin = !!sessionUser && ADMIN_IDS.includes(sessionUser.id);
+
+    $("adminPanel").classList.toggle("hidden", !isAdmin);
+    $("loginPanel").classList.toggle("hidden", isAdmin);
+    $("loginToggle").classList.toggle("hidden", isAdmin);
+
+    if (isAdmin) {
       $("signedInAs").textContent = "Signed in: " + sessionUser.email;
       showMessage("adminMessage", "Signed in. Admin controls are ready.", "success");
       await refreshAdmin();
     } else {
       $("signedInAs").textContent = "";
+      if (sessionUser) {
+        showMessage("loginMessage", "This account is not authorized as an admin.", "error");
+      }
     }
   }
 
